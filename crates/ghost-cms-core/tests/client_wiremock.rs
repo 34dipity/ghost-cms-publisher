@@ -18,6 +18,47 @@ fn client(server: &MockServer) -> Ghost {
     Ghost::new(&cfg).expect("client builds")
 }
 
+#[tokio::test]
+async fn upload_limits_reject_invalid_settings_and_preserve_article_limits() {
+    use ghost_cms_core::CoreError;
+    use ghost_cms_core::client::UploadLimit;
+
+    for value in ["0", "invalid", "1000000001", "18446744073709551616"] {
+        assert!(matches!(
+            value.parse::<UploadLimit>(),
+            Err(CoreError::Config(_))
+        ));
+    }
+    let limit = "1000000000".parse::<UploadLimit>().unwrap();
+    assert!(limit.check(1_000_000_000).is_ok());
+    assert!(matches!(
+        limit.check(1_000_000_001),
+        Err(CoreError::TooLarge {
+            size: 1_000_000_001,
+            limit: 1_000_000_000
+        })
+    ));
+    let server = MockServer::start().await;
+    let site = client(&server).with_upload_limit(limit);
+    let posts = site.posts();
+    let body = "x".repeat(5_000_000);
+    let input = PostInput {
+        html: Some(body.clone()),
+        ..sample_input()
+    };
+    for result in [
+        posts.create(&input).await,
+        posts.update("p1", &input, "revision").await,
+        posts.update_editor("p1", "revision", &body).await,
+    ] {
+        assert!(matches!(
+            result,
+            Err(CoreError::TooLarge { size, limit: 5_000_000 }) if size > 5_000_000
+        ));
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
 fn sample_input() -> PostInput {
     PostInput {
         title: "Hello".to_owned(),
