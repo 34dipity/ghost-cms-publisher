@@ -223,6 +223,48 @@ fn check_and_preview_work_without_a_site_or_token() -> Result<(), Box<dyn std::e
 // --- rendered output (mocked API) --------------------------------------------
 
 #[tokio::test]
+async fn batches_check_the_last_file_before_contacting_ghost()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let source = dir.to_str().unwrap();
+    let receipt = dir.join("drafts.json");
+    let site = server.uri();
+    std::fs::write(
+        dir.join("a.md"),
+        "---\ntitle: First\nslug: first\n---\nText.\n",
+    )?;
+    std::fs::write(
+        dir.join("z.md"),
+        "---\ntitle: Last\nslug: last\n---\n[Map](map.pdf#page=8)\n",
+    )?;
+    std::fs::File::create(dir.join("map.pdf"))?.set_len(5_000_002)?;
+    let drafts = [
+        "schedule",
+        "drafts",
+        source,
+        "--site-url",
+        &site,
+        "--receipt",
+        receipt.to_str().unwrap(),
+        "--max-upload-bytes",
+        "5000001",
+    ];
+    for args in [
+        &drafts[..],
+        &["publish", source, "--max-upload-bytes", "5000001"],
+    ] {
+        let result = run(&server, args).await;
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("limit 5000001"));
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+    assert!(!receipt.exists());
+    Ok(())
+}
+
+#[tokio::test]
 async fn upload_limits_are_explicit_and_inclusive() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     let temp = tempfile::tempdir()?;

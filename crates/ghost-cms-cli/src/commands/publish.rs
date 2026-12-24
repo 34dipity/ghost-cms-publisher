@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use ghost_cms_core::CoreError;
 use ghost_cms_core::Ghost;
+use ghost_cms_core::client::UploadLimit;
 use ghost_cms_core::domain::PostStatus;
 use ghost_cms_core::preparation::PreparedPost;
 use ghost_cms_core::publish::{PublishOptions, PublishOutcome, prepare_options, publish_prepared};
@@ -25,6 +26,9 @@ use crate::output::{OutcomeView, print_publish_summary};
 )]
 #[derive(Debug, clap::Args)]
 pub(crate) struct PublishArgs {
+    /// Maximum bytes per file, from 1 to 1000000000 (default 5000000).
+    #[arg(long)]
+    max_upload_bytes: Option<UploadLimit>,
     /// Post Markdown files (one or more).
     #[arg(required = true, num_args = 1.., value_hint = clap::ValueHint::FilePath)]
     files: Vec<PathBuf>,
@@ -82,9 +86,12 @@ impl Command for PublishArgs {
             state_path: (!self.no_cache).then(|| state_path(&ctx.settings.blog_dir)),
             route_template: Some(self.route_template.clone()),
         };
-        let collection = prepare_collection(&expanded, prepare_options(&options))
-            .map_err(|e| to_report(e.into()))?;
-        let client = ctx.client()?;
+        let limit = self.max_upload_bytes.unwrap_or_default();
+        let mut preparation = prepare_options(&options);
+        preparation.upload_limit = limit;
+        let collection =
+            prepare_collection(&expanded, preparation).map_err(|e| to_report(e.into()))?;
+        let client = ctx.client()?.with_upload_limit(limit);
         let total = collection.posts().len();
         let mut outcomes = Vec::with_capacity(total);
         for (idx, post) in collection.posts().iter().enumerate() {
