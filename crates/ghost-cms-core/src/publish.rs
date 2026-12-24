@@ -136,9 +136,6 @@ pub(crate) fn build_input(
 
 /// Read, render, and idempotently create-or-update the post at `path`.
 ///
-/// Convenience wrapper over [`publish_post`]: reads the file, parses the front
-/// matter and body, and resolves images relative to the file's directory.
-///
 /// # Errors
 /// Propagates parse, render, upload and API errors.
 pub async fn publish_file<T: HttpTransport>(
@@ -147,7 +144,9 @@ pub async fn publish_file<T: HttpTransport>(
     opts: &PublishOptions,
     files: Files,
 ) -> Result<PublishOutcome> {
-    let collection = PreparedCollection::load(&[path.to_owned()], prepare_options(opts), files)?;
+    let mut options = prepare_options(opts);
+    options.upload_limit = client.upload_limit();
+    let collection = PreparedCollection::load(&[path.to_owned()], options, files)?;
     let post = collection
         .posts()
         .first()
@@ -156,10 +155,6 @@ pub async fn publish_file<T: HttpTransport>(
 }
 
 /// Idempotently create-or-update a post from parsed front matter and a Markdown body.
-///
-/// Validates, renders GFM, looks up the slug, and decides a [`PlannedAction`].
-/// A dry run reports the plan without writing; a real run uploads images and
-/// executes with `updated_at` conflict detection.
 ///
 /// # Errors
 /// Propagates render, upload and API errors.
@@ -171,7 +166,8 @@ pub async fn publish_post<T: HttpTransport>(
     opts: &PublishOptions,
     files: Files,
 ) -> Result<PublishOutcome> {
-    let options = prepare_options(opts);
+    let mut options = prepare_options(opts);
+    options.upload_limit = client.upload_limit();
     let mut post = PreparedPost::from_parts(
         base_dir.join("inline.md"),
         front,
@@ -187,6 +183,7 @@ pub async fn publish_post<T: HttpTransport>(
 #[must_use]
 pub fn prepare_options(opts: &PublishOptions) -> PrepareOptions {
     PrepareOptions {
+        upload_limit: crate::client::UploadLimit::default(),
         allow_raw_html: opts.allow_raw_html,
         status_override: opts.status_override,
         route_template: opts
@@ -205,6 +202,7 @@ pub async fn publish_prepared<T: HttpTransport>(
     post: &PreparedPost,
     opts: &PublishOptions,
 ) -> Result<PublishOutcome> {
+    post.check_upload_limit(client.upload_limit())?;
     let _lease = if opts.dry_run {
         None
     } else {

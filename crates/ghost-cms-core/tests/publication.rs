@@ -131,6 +131,51 @@ fn write_post(dir: &std::path::Path, body: &str) -> std::io::Result<std::path::P
 }
 
 #[tokio::test]
+async fn prepared_media_respects_the_destination_before_network()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ghost_cms_core::preparation::PrepareOptions;
+    use ghost_cms_core::publish::publish_prepared;
+    use ghost_cms_shared::filesystem::prepare_collection;
+
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir()?;
+    let pdf = temp.path().join("sheets.pdf");
+    std::fs::write(&pdf, b"%PDF!")?;
+    let file = write_post(temp.path(), "[Map](sheets.pdf#page=2)")?;
+    let batch = prepare_collection(&[file], PrepareOptions::default())?;
+    let post = &batch.posts()[0];
+    let smaller = client(&server)?.with_upload_limit("4".parse()?);
+    let dry = PublishOptions {
+        dry_run: true,
+        ..PublishOptions::default()
+    };
+    let result = publish_prepared(&smaller, post, &dry).await;
+    assert!(matches!(
+        result,
+        Err(ghost_cms_core::CoreError::TooLarge { size: 5, limit: 4 })
+    ));
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("missing requests")?
+            .is_empty()
+    );
+
+    existing(&server, "first").await;
+    std::fs::write(pdf, b"%PDF?")?;
+    let changed = publish_prepared(&client(&server)?, post, &PublishOptions::default()).await;
+    assert!(matches!(
+        changed,
+        Err(ghost_cms_core::CoreError::FrontMatter(ref msg))
+            if msg.contains("media changed after validation")
+    ));
+    let requests = server.received_requests().await.ok_or("missing requests")?;
+    assert!(requests.iter().all(|request| request.method == "GET"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn unchanged_local_images_skip_uploads_and_updates() -> Result<(), Box<dyn std::error::Error>>
 {
     let server = MockServer::start().await;

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use ghost_cms_core::client::UploadLimit;
 use ghost_cms_core::domain::PostStatus;
 use ghost_cms_core::preparation::PrepareOptions;
 use ghost_cms_core::schedule::{
@@ -16,6 +17,9 @@ use crate::error::Friendly;
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct ScheduleArgs {
+    /// Maximum bytes per file, from 1 to 1000000000 (default 5000000).
+    #[arg(long, global = true)]
+    max_upload_bytes: Option<UploadLimit>,
     #[command(subcommand)]
     action: Action,
 }
@@ -103,6 +107,8 @@ fn emit(ctx: &Ctx, report: &ReleaseReport) -> miette::Result<()> {
 
 impl Command for ScheduleArgs {
     async fn run(self, ctx: &Ctx) -> miette::Result<()> {
+        let limit = self.max_upload_bytes.unwrap_or_default();
+        let client = || ctx.client().map(|site| site.with_upload_limit(limit));
         match self.action {
             Action::Drafts {
                 files,
@@ -111,10 +117,13 @@ impl Command for ScheduleArgs {
                 require_feature_images,
             } => {
                 let paths = expand_inputs(&files).friendly()?;
-                let collection =
-                    prepare_collection(&paths, PrepareOptions::default()).friendly()?;
+                let options = PrepareOptions {
+                    upload_limit: limit,
+                    ..PrepareOptions::default()
+                };
+                let collection = prepare_collection(&paths, options).friendly()?;
                 let count = stage_drafts(
-                    &ctx.client()?,
+                    &client()?,
                     &collection,
                     &receipt,
                     &site_url,
@@ -141,7 +150,7 @@ impl Command for ScheduleArgs {
                 let groups: Vec<Vec<String>> = serde_json::from_slice(&bytes)
                     .map_err(|e| miette::miette!("invalid release order: {e}"))?;
                 let report = create_release_plan(
-                    &ctx.client()?,
+                    &client()?,
                     &drafts,
                     &groups,
                     &output,
@@ -153,13 +162,13 @@ impl Command for ScheduleArgs {
                 emit(ctx, &report)
             },
             Action::Apply { plan } => {
-                let report = apply_release_plan(&ctx.client()?, &plan, now()?, local_files())
+                let report = apply_release_plan(&client()?, &plan, now()?, local_files())
                     .await
                     .friendly()?;
                 emit(ctx, &report)
             },
             Action::Verify { plan } => {
-                let report = verify_release_plan(&ctx.client()?, &plan, local_files())
+                let report = verify_release_plan(&client()?, &plan, local_files())
                     .await
                     .friendly()?;
                 emit(ctx, &report)

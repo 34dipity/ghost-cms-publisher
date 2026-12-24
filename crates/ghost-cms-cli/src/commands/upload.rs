@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use ghost_cms_core::client::UploadLimit;
 use ghost_cms_shared::media::UploadKind;
 use ghost_cms_shared::upload::upload;
 
@@ -42,11 +43,16 @@ pub(crate) struct UploadArgs {
     /// Which endpoint to target.
     #[arg(long, value_enum, default_value_t = UploadKindArg::Auto)]
     kind: UploadKindArg,
+    /// Maximum bytes per file, from 1 to 1000000000 (default 5000000).
+    #[arg(long)]
+    max_upload_bytes: Option<UploadLimit>,
 }
 
 impl Command for UploadArgs {
     async fn run(self, ctx: &Ctx) -> miette::Result<()> {
-        let client = ctx.client()?;
+        let client = ctx
+            .client()?
+            .with_upload_limit(self.max_upload_bytes.unwrap_or_default());
         let sp = ctx.spinner("uploading…");
         let url = upload(&client, &self.path, self.kind.into())
             .await
@@ -63,11 +69,16 @@ pub(crate) struct UploadImageArgs {
     /// Path to the image.
     #[arg(value_hint = clap::ValueHint::FilePath)]
     path: PathBuf,
+    /// Maximum bytes per file, from 1 to 1000000000 (default 5000000).
+    #[arg(long)]
+    max_upload_bytes: Option<UploadLimit>,
 }
 
 impl Command for UploadImageArgs {
     async fn run(self, ctx: &Ctx) -> miette::Result<()> {
-        let client = ctx.client()?;
+        let client = ctx
+            .client()?
+            .with_upload_limit(self.max_upload_bytes.unwrap_or_default());
         let sp = ctx.spinner("uploading…");
         let url = upload(&client, &self.path, UploadKind::Image)
             .await

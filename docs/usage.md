@@ -70,6 +70,8 @@ This preparation preserves the video bytes and audio.
 The publisher verifies the saved native video metadata after Ghost imports the content.
 
 For posts already created through `schedule drafts`, preview a metadata repair before applying it.
+If you used `--max-upload-bytes` for the drafts, repeat the option on both `video repair` commands.
+Repair checks every attachment in the collection, including files in posts without videos.
 Use a new private report path for each command.
 
 ```sh
@@ -85,10 +87,25 @@ Its report includes editor backups and records pending intent before each post u
 An interrupted run keeps its incomplete report.
 Repeat with a fresh report path to verify completed changes and repair unfinished cards.
 Keep the original release plan as its historical baseline and use `video verify` for the amended editor documents.
+
+## File size limits
+
 The publisher uploads attachments to Ghost's image, media, or file endpoint as appropriate.
-The conservative upload and request ceiling is 5,000,000 bytes.
-The Starter plan and free trials impose a [5 MB media limit](https://ghost.org/help/media-file-size-limits/).
-Prepare files below 5,000,000 bytes to leave room for either interpretation.
+Each file can contain up to 5,000,000 bytes by default.
+Check the [file size limit for your Ghost plan](https://ghost.org/help/media-file-size-limits/) before raising the limit.
+The publisher reads each upload into memory.
+
+Use `--max-upload-bytes` with `check`, `preview`, `upload`, `upload-image`, `publish`, `schedule`, or `video repair`.
+The option accepts a whole number of bytes from 1 through 1,000,000,000.
+Article requests still have a separate limit of 5,000,000 bytes.
+
+```sh
+ghost-cms check blog/posts/ --max-upload-bytes 100000000
+ghost-cms upload maps.pdf --max-upload-bytes 100000000
+```
+
+During preparation, links to different pages of one PDF share a single file read per post.
+Each link keeps its page fragment after upload.
 The publisher checks files again before uploading, so changing media after validation produces an error.
 It never compresses or overwrites source media.
 
@@ -217,6 +234,8 @@ Prepare drafts on the expected public site, inspect them in the production theme
 The draft command refuses existing post and static-page slugs that its receipts don't own.
 It validates the whole collection before its first remote write.
 Schedule commands use native Markdown and the default `/{slug}/` article route.
+If you change the file size limit, repeat the same option on `drafts`, `plan`, `apply`, and `verify`.
+For example, append `--max-upload-bytes 100000000` to each command for a limit of 100 MB per file.
 Repeat `drafts` with the same receipt to upload local corrections before creating the release plan.
 Collection membership stays fixed, and remote edits still require review.
 An interrupted correction can resume through its newer publication-cache revision.

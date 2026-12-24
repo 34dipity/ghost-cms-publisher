@@ -12,6 +12,7 @@ use comrak::{Arena, Options, format_html, parse_document};
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 
+use crate::client::UploadLimit;
 use crate::constants::MAX_PAYLOAD_BYTES;
 use crate::domain::PostStatus;
 use crate::error::{CoreError, Result};
@@ -27,6 +28,8 @@ const ROUTE_SLUG: &str = concat!("{", "slug", "}");
 /// Options used consistently by local previews and publication.
 #[derive(Debug, Clone)]
 pub struct PrepareOptions {
+    /// Per-file limit for local media and generated thumbnails.
+    pub upload_limit: UploadLimit,
     /// Permit explicit HTML instead of rejecting it.
     pub allow_raw_html: bool,
     /// Override each file's publication status.
@@ -38,6 +41,7 @@ pub struct PrepareOptions {
 impl Default for PrepareOptions {
     fn default() -> Self {
         Self {
+            upload_limit: UploadLimit::default(),
             allow_raw_html: false,
             status_override: None,
             route_template: "/{slug}/".to_owned(),
@@ -168,6 +172,12 @@ pub struct PreparedPost {
 }
 
 impl PreparedPost {
+    pub(crate) fn check_upload_limit(&self, limit: UploadLimit) -> Result<()> {
+        self.assets
+            .values()
+            .try_for_each(|asset| limit.check(asset.size))
+    }
+
     /// Prepared HTML with content identities in place of uploaded media URLs.
     #[must_use]
     pub fn rendered_html(&self) -> &str {
@@ -259,8 +269,10 @@ impl PreparedPost {
                 _ => {},
             }
         }
+        let mut file_keys = BTreeMap::new();
         for (url, image) in references {
-            let replacement = self.resolve_reference(&url, image, index, options)?;
+            let replacement =
+                self.resolve_reference(&url, image, index, options, &mut file_keys)?;
             self.rewrites.insert(url, replacement);
         }
         for value in [
@@ -271,7 +283,8 @@ impl PreparedPost {
         .into_iter()
         .flatten()
         {
-            let replacement = self.resolve_reference(&value, true, index, options)?;
+            let replacement =
+                self.resolve_reference(&value, true, index, options, &mut file_keys)?;
             self.rewrites.insert(value, replacement);
         }
         self.html = self.render(&BTreeMap::new())?;
@@ -318,6 +331,7 @@ impl PreparedPost {
         image: bool,
         index: &BTreeMap<PathBuf, (String, BTreeSet<String>)>,
         options: &PrepareOptions,
+        file_keys: &mut BTreeMap<PathBuf, String>,
     ) -> Result<String> {
         if let Some(remote) = url.strip_prefix("//") {
             let remote = format!("https://{remote}");
@@ -372,18 +386,26 @@ impl PreparedPost {
                 fragment.map_or_else(|| route.clone(), |fragment| format!("{route}#{fragment}"))
             );
         }
+        let key = self.prepare_attachment(url, target, image, file_keys, options.upload_limit)?;
+        let suffix = &url[path_part.len()..];
+        Ok(format!("{ASSET_PREFIX}{key}{suffix}"))
+    }
+
+    fn prepare_attachment(
+        &mut self,
+        url: &str,
+        target: PathBuf,
+        image: bool,
+        file_keys: &mut BTreeMap<PathBuf, String>,
+        limit: UploadLimit,
+    ) -> Result<String> {
         let metadata = self.files.metadata(&target)?;
         if !metadata.regular || metadata.bytes == 0 {
             return Err(CoreError::FrontMatter(format!(
                 "local media must be a nonempty regular file: {url}"
             )));
         }
-        if metadata.bytes > MAX_PAYLOAD_BYTES {
-            return Err(CoreError::TooLarge {
-                size: metadata.bytes,
-                limit: MAX_PAYLOAD_BYTES,
-            });
-        }
+        limit.check(metadata.bytes)?;
         let mime = media::content_type(&target).to_owned();
         let kind = if mime.starts_with("image/") {
             AssetKind::Image
@@ -397,7 +419,13 @@ impl PreparedPost {
                 "unsupported image format: {url}"
             )));
         }
-        let digest = bytes_hash(&self.files.read(&target)?).to_string();
+        if let Some(key) = file_keys.get(&target) {
+            return Ok(key.clone());
+        }
+        let bytes = self.files.read(&target)?;
+        limit.check(bytes.len() as u64)?;
+        let digest = bytes_hash(&bytes).to_string();
+        drop(bytes);
         let key = content_hash(&[&digest, &mime]).to_string();
         self.assets.insert(
             key.clone(),
@@ -413,13 +441,22 @@ impl PreparedPost {
             },
         );
         if media::content_type(&target).starts_with("video/") {
-            self.prepare_video_asset(url, &target, &digest)?;
+            self.prepare_video_asset(url, &target, &digest, limit)?;
+        } else {
+            file_keys.insert(target, key.clone());
         }
-        let suffix = &url[path_part.len()..];
-        Ok(format!("{ASSET_PREFIX}{key}{suffix}"))
+        Ok(key)
     }
-    fn prepare_video_asset(&mut self, url: &str, target: &Path, digest: &str) -> Result<()> {
+
+    fn prepare_video_asset(
+        &mut self,
+        url: &str,
+        target: &Path,
+        digest: &str,
+        limit: UploadLimit,
+    ) -> Result<()> {
         let metadata = self.files.prepare_video(target)?;
+        limit.check(metadata.thumbnail.len() as u64)?;
         if bytes_hash(&self.files.read(target)?).to_string() != digest {
             return Err(CoreError::FrontMatter(
                 "video changed during thumbnail preparation".to_owned(),

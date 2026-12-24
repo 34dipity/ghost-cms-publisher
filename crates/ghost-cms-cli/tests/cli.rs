@@ -1,6 +1,4 @@
-//! End-to-end CLI tests: static help/error UX (no network) and rendered output
-//! against a mocked Ghost Admin API. We assert on `--color never` output so the
-//! snapshots and substring checks are free of ANSI escapes.
+//! End-to-end CLI tests with a local Ghost Admin API fixture.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -156,13 +154,39 @@ fn publish_help_lists_examples() {
 
 #[test]
 fn missing_token_is_a_friendly_error() {
-    // The token is never read from a config file, so removing it from the
-    // environment guarantees the "set a token" remediation regardless of host.
     cli()
         .args(["--api-url", "https://example.ghost.io", "get", "hello"])
         .assert()
         .failure()
         .stderr(contains("GHOST_STAFF_TOKEN").or(contains("login")));
+}
+
+#[test]
+fn offline_upload_limits_preserve_pdf_pages() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let post = temp.path().join("sheets.md");
+    std::fs::write(
+        &post,
+        "---\ntitle: Sheets\nslug: sheets\n---\n[Map](pages.pdf#page=1) [Outline](pages.pdf#page=2)\n",
+    )?;
+    std::fs::File::create(temp.path().join("pages.pdf"))?.set_len(5_000_001)?;
+    let limit = ["--max-upload-bytes", "5000001"];
+    let out = temp.path().join("preview");
+    cli().arg("check").arg(&post).assert().failure();
+    let status = cli().arg("check").arg(&post).args(limit).output()?;
+    assert!(status.status.success());
+    cli()
+        .arg("preview")
+        .arg(&post)
+        .args(limit)
+        .arg("--output")
+        .arg(&out)
+        .assert()
+        .success();
+    let html = std::fs::read_to_string(out.join("sheets/index.html"))?;
+    assert!(html.contains("#page=1") && html.contains("#page=2"));
+    assert!(!html.contains("ghost-cms.invalid"));
+    Ok(())
 }
 
 #[test]
@@ -197,6 +221,96 @@ fn check_and_preview_work_without_a_site_or_token() -> Result<(), Box<dyn std::e
 }
 
 // --- rendered output (mocked API) --------------------------------------------
+
+#[tokio::test]
+async fn batches_check_the_last_file_before_contacting_ghost()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let source = dir.to_str().unwrap();
+    let receipt = dir.join("drafts.json");
+    let site = server.uri();
+    std::fs::write(
+        dir.join("a.md"),
+        "---\ntitle: First\nslug: first\n---\nText.\n",
+    )?;
+    std::fs::write(
+        dir.join("z.md"),
+        "---\ntitle: Last\nslug: last\n---\n[Map](map.pdf#page=8)\n",
+    )?;
+    std::fs::File::create(dir.join("map.pdf"))?.set_len(5_000_002)?;
+    let drafts = [
+        "schedule",
+        "drafts",
+        source,
+        "--site-url",
+        &site,
+        "--receipt",
+        receipt.to_str().unwrap(),
+        "--max-upload-bytes",
+        "5000001",
+    ];
+    for args in [
+        &drafts[..],
+        &["publish", source, "--max-upload-bytes", "5000001"],
+    ] {
+        let result = run(&server, args).await;
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("limit 5000001"));
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+    assert!(!receipt.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_files_report_the_configured_limit_without_uploading()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir()?;
+    let file = temp.path().join("example.pdf");
+    let args = ["upload", file.to_str().unwrap(), "--max-upload-bytes", "4"];
+    std::fs::write(&file, b"%PDF!")?;
+    let large = run(&server, &args).await;
+    assert!(!large.status.success());
+    let message = String::from_utf8_lossy(&large.stderr);
+    assert!(message.contains("5 bytes (limit 4)"));
+    assert!(!message.contains("Starter"));
+    std::fs::write(&file, b"")?;
+    let empty = run(&server, &args).await;
+    assert!(!empty.status.success());
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("nonempty"));
+    assert!(server.received_requests().await.unwrap().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn upload_limits_are_explicit_and_inclusive() -> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir()?;
+    let path_pdf = temp.path().join("sheets.pdf");
+    std::fs::File::create(&path_pdf)?.set_len(5_000_001)?;
+    let pdf = path_pdf.to_str().unwrap();
+    let url = "https://example.ghost.io/content/files/sheets.pdf";
+    Mock::given(method("POST"))
+        .and(path("/ghost/api/admin/files/upload/"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+            "files": [{"url": url}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert!(!run(&server, &["upload", pdf]).await.status.success());
+    for limit in ["0", "5000000", "not-a-number", "1000000001"] {
+        let result = run(&server, &["upload", pdf, "--max-upload-bytes", limit]).await;
+        assert!(!result.status.success());
+    }
+    let result = run(&server, &["upload", pdf, "--max-upload-bytes", "5000001"]).await;
+    assert!(result.status.success());
+    assert_eq!(stdout(&result).trim(), url);
+    Ok(())
+}
 
 #[tokio::test]
 async fn get_renders_a_detail_block() {
