@@ -259,8 +259,10 @@ impl PreparedPost {
                 _ => {},
             }
         }
+        let mut file_keys = BTreeMap::new();
         for (url, image) in references {
-            let replacement = self.resolve_reference(&url, image, index, options)?;
+            let replacement =
+                self.resolve_reference(&url, image, index, options, &mut file_keys)?;
             self.rewrites.insert(url, replacement);
         }
         for value in [
@@ -271,7 +273,8 @@ impl PreparedPost {
         .into_iter()
         .flatten()
         {
-            let replacement = self.resolve_reference(&value, true, index, options)?;
+            let replacement =
+                self.resolve_reference(&value, true, index, options, &mut file_keys)?;
             self.rewrites.insert(value, replacement);
         }
         self.html = self.render(&BTreeMap::new())?;
@@ -318,6 +321,7 @@ impl PreparedPost {
         image: bool,
         index: &BTreeMap<PathBuf, (String, BTreeSet<String>)>,
         options: &PrepareOptions,
+        file_keys: &mut BTreeMap<PathBuf, String>,
     ) -> Result<String> {
         if let Some(remote) = url.strip_prefix("//") {
             let remote = format!("https://{remote}");
@@ -372,6 +376,18 @@ impl PreparedPost {
                 fragment.map_or_else(|| route.clone(), |fragment| format!("{route}#{fragment}"))
             );
         }
+        let key = self.prepare_attachment(url, target, image, file_keys)?;
+        let suffix = &url[path_part.len()..];
+        Ok(format!("{ASSET_PREFIX}{key}{suffix}"))
+    }
+
+    fn prepare_attachment(
+        &mut self,
+        url: &str,
+        target: PathBuf,
+        image: bool,
+        file_keys: &mut BTreeMap<PathBuf, String>,
+    ) -> Result<String> {
         let metadata = self.files.metadata(&target)?;
         if !metadata.regular || metadata.bytes == 0 {
             return Err(CoreError::FrontMatter(format!(
@@ -397,6 +413,9 @@ impl PreparedPost {
                 "unsupported image format: {url}"
             )));
         }
+        if let Some(key) = file_keys.get(&target) {
+            return Ok(key.clone());
+        }
         let digest = bytes_hash(&self.files.read(&target)?).to_string();
         let key = content_hash(&[&digest, &mime]).to_string();
         self.assets.insert(
@@ -414,10 +433,12 @@ impl PreparedPost {
         );
         if media::content_type(&target).starts_with("video/") {
             self.prepare_video_asset(url, &target, &digest)?;
+        } else {
+            file_keys.insert(target, key.clone());
         }
-        let suffix = &url[path_part.len()..];
-        Ok(format!("{ASSET_PREFIX}{key}{suffix}"))
+        Ok(key)
     }
+
     fn prepare_video_asset(&mut self, url: &str, target: &Path, digest: &str) -> Result<()> {
         let metadata = self.files.prepare_video(target)?;
         if bytes_hash(&self.files.read(target)?).to_string() != digest {

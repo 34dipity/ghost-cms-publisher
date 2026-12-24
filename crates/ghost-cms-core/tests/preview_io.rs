@@ -3,12 +3,13 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ghost_cms_core::filesystem::{FileMetadata, FileSystem, Files, StateLease};
 use ghost_cms_core::preparation::{PrepareOptions, PreparedCollection};
 
 #[derive(Debug)]
-struct FailedPreviewIdentity(Files);
+struct FailedPreviewIdentity(Files, AtomicUsize);
 
 impl FileSystem for FailedPreviewIdentity {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
@@ -19,6 +20,7 @@ impl FileSystem for FailedPreviewIdentity {
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.1.fetch_add(1, Ordering::Relaxed);
         self.0.read(path)
     }
 
@@ -56,6 +58,27 @@ impl FileSystem for FailedPreviewIdentity {
 }
 
 #[test]
+fn page_links_read_one_document_once() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let post = temp.path().join("pages.md");
+    std::fs::write(
+        &post,
+        "---\ntitle: Pages\nslug: pages\n---\n[One](map.pdf#page=1) [Two](./map.pdf?view=fit#page=2) [All](map.pdf)\n",
+    )?;
+    std::fs::write(temp.path().join("map.pdf"), b"%PDF")?;
+    let files = Arc::new(FailedPreviewIdentity(
+        ghost_cms_shared::filesystem::local_files(),
+        AtomicUsize::new(0),
+    ));
+    let collection = PreparedCollection::load(&[post], PrepareOptions::default(), files.clone())?;
+    let html = collection.posts()[0].rendered_html();
+    assert!(html.contains("#page=1") && html.contains("?view=fit#page=2"));
+    assert_eq!(collection.report().posts[0].local_assets, 1);
+    assert_eq!(files.1.load(Ordering::Relaxed), 1);
+    Ok(())
+}
+
+#[test]
 fn final_preview_failure_removes_owned_output() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let post = temp.path().join("post.md");
@@ -68,6 +91,7 @@ fn final_preview_failure_removes_owned_output() -> Result<(), Box<dyn std::error
         PrepareOptions::default(),
         Arc::new(FailedPreviewIdentity(
             ghost_cms_shared::filesystem::local_files(),
+            AtomicUsize::new(0),
         )),
     )?;
     let output = temp.path().join("preview");
