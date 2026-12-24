@@ -241,8 +241,11 @@ pub async fn repair_owned_videos<T: HttpTransport>(
         None
     };
     let mut cache = StateCache::load(&state, files.as_ref())?;
-    let collection =
-        PreparedCollection::load(&batch.files, PrepareOptions::default(), files.clone())?;
+    let options = PrepareOptions {
+        upload_limit: client.upload_limit(),
+        ..PrepareOptions::default()
+    };
+    let collection = PreparedCollection::load(&batch.files, options, files.clone())?;
     if collection.posts().len() != batch.posts.len() {
         return Err(CoreError::Config(
             "video repair source coverage differs from its ownership receipt".to_owned(),

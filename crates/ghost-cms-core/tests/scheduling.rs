@@ -177,6 +177,23 @@ async fn scheduled_pdf_uses_the_selected_limit_until_readback()
     let collection = prepare_collection(&[post], options)?;
     let client = client.with_upload_limit(limit);
     stage_drafts(&client, &collection, &receipt, &server.origin, false).await?;
+    let preview = root.join("video-preview.json");
+    let report = root.join("video-repair.json");
+    let inspection = ghost_cms_core::video::repair_owned_videos(
+        &client,
+        &receipt,
+        &preview,
+        false,
+        local_files(),
+    )
+    .await;
+    assert!(inspection.is_ok());
+    let repaired =
+        ghost_cms_core::video::repair_owned_videos(&client, &receipt, &report, true, local_files())
+            .await?;
+    assert_eq!(repaired.posts(), 1);
+    assert_eq!(repaired.changed(), 0);
+    ghost_cms_core::video::verify_repair(&client, &report, local_files()).await?;
     let now = 2_000_000_000;
     let groups = [vec!["pages".to_owned()]];
     let result = create_release_plan(&client, &receipt, &groups, &plan, now, local_files()).await;
