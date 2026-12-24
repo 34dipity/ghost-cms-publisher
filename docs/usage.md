@@ -70,6 +70,8 @@ This preparation preserves the video bytes and audio.
 The publisher verifies the saved native video metadata after Ghost imports the content.
 
 For posts already created through `schedule drafts`, preview a metadata repair before applying it.
+If you used `--max-upload-bytes` for the drafts, repeat the option on both `video repair` commands.
+Repair checks every attachment in the collection, including files in posts without videos.
 Use a new private report path for each command.
 
 ```sh
@@ -93,7 +95,7 @@ Each file can contain up to 5,000,000 bytes by default.
 Check the [file size limit for your Ghost plan](https://ghost.org/help/media-file-size-limits/) before raising the limit.
 The publisher reads each upload into memory.
 
-Use `--max-upload-bytes` with `check`, `preview`, `upload`, `upload-image`, `publish`, or `schedule`.
+Use `--max-upload-bytes` with `check`, `preview`, `upload`, `upload-image`, `publish`, `schedule`, or `video repair`.
 The option accepts a whole number of bytes from 1 through 1,000,000,000.
 Article requests still have a separate limit of 5,000,000 bytes.
 
