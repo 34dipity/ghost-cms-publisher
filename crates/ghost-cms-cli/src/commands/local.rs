@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use ghost_cms_core::CoreError;
+use ghost_cms_core::client::UploadLimit;
 use ghost_cms_core::preparation::{CheckReport, PrepareOptions, PreparedCollection};
 use ghost_cms_shared::filesystem::prepare_collection;
 use ghost_cms_shared::paths::expand_inputs;
@@ -13,6 +14,9 @@ use crate::error::{Friendly, to_report};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct LocalArgs {
+    /// Maximum bytes per file, from 1 to 1000000000 (default 5000000).
+    #[arg(long)]
+    max_upload_bytes: Option<UploadLimit>,
     /// Markdown files or directories containing posts.
     #[arg(required = true, num_args = 1.., value_hint = clap::ValueHint::FilePath)]
     files: Vec<PathBuf>,
@@ -45,6 +49,7 @@ impl LocalArgs {
         match prepare_collection(
             &paths,
             PrepareOptions {
+                upload_limit: self.max_upload_bytes.unwrap_or_default(),
                 allow_raw_html: self.allow_raw_html,
                 route_template: self.route_template,
                 ..PrepareOptions::default()

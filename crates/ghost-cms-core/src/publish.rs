@@ -136,9 +136,6 @@ pub(crate) fn build_input(
 
 /// Read, render, and idempotently create-or-update the post at `path`.
 ///
-/// Convenience wrapper over [`publish_post`]: reads the file, parses the front
-/// matter and body, and resolves images relative to the file's directory.
-///
 /// # Errors
 /// Propagates parse, render, upload and API errors.
 pub async fn publish_file<T: HttpTransport>(
@@ -156,10 +153,6 @@ pub async fn publish_file<T: HttpTransport>(
 }
 
 /// Idempotently create-or-update a post from parsed front matter and a Markdown body.
-///
-/// Validates, renders GFM, looks up the slug, and decides a [`PlannedAction`].
-/// A dry run reports the plan without writing; a real run uploads images and
-/// executes with `updated_at` conflict detection.
 ///
 /// # Errors
 /// Propagates render, upload and API errors.
@@ -187,6 +180,7 @@ pub async fn publish_post<T: HttpTransport>(
 #[must_use]
 pub fn prepare_options(opts: &PublishOptions) -> PrepareOptions {
     PrepareOptions {
+        upload_limit: crate::client::UploadLimit::default(),
         allow_raw_html: opts.allow_raw_html,
         status_override: opts.status_override,
         route_template: opts

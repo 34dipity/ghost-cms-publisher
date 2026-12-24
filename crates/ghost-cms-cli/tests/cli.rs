@@ -162,6 +162,34 @@ fn missing_token_is_a_friendly_error() {
 }
 
 #[test]
+fn offline_upload_limits_preserve_pdf_pages() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let post = temp.path().join("sheets.md");
+    std::fs::write(
+        &post,
+        "---\ntitle: Sheets\nslug: sheets\n---\n[Map](pages.pdf#page=1) [Outline](pages.pdf#page=2)\n",
+    )?;
+    std::fs::File::create(temp.path().join("pages.pdf"))?.set_len(5_000_001)?;
+    let limit = ["--max-upload-bytes", "5000001"];
+    let out = temp.path().join("preview");
+    cli().arg("check").arg(&post).assert().failure();
+    let status = cli().arg("check").arg(&post).args(limit).output()?;
+    assert!(status.status.success());
+    cli()
+        .arg("preview")
+        .arg(&post)
+        .args(limit)
+        .arg("--output")
+        .arg(&out)
+        .assert()
+        .success();
+    let html = std::fs::read_to_string(out.join("sheets/index.html"))?;
+    assert!(html.contains("#page=1") && html.contains("#page=2"));
+    assert!(!html.contains("ghost-cms.invalid"));
+    Ok(())
+}
+
+#[test]
 fn check_and_preview_work_without_a_site_or_token() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let post = temp.path().join("post.md");
