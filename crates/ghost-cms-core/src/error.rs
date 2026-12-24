@@ -1,8 +1,4 @@
 //! Error types shared across the crate.
-//!
-//! Ghost Admin API failures are a [`CoreError::Api`] pairing the *what*
-//! ([`Resource`] + [`Operation`]) with a *why* (an [`ApiError`] category derived
-//! from the HTTP status), so CLI and MCP classify statuses identically.
 
 use thiserror::Error;
 
@@ -143,8 +139,7 @@ pub enum CoreError {
     #[error("configuration error: {0}")]
     Config(String),
 
-    /// A categorized Ghost Admin API failure, tagged with the resource and
-    /// operation it occurred on.
+    /// The Ghost Admin API rejected a request.
     #[error("failed to {operation} {resource}: {kind}")]
     Api {
         /// The resource the operation acted on.
@@ -156,8 +151,7 @@ pub enum CoreError {
         kind: ApiError,
     },
 
-    /// A response from Ghost was internally inconsistent (e.g. an existing post
-    /// missing the `updated_at` needed to update it safely).
+    /// The response lacks required data such as `updated_at`.
     #[error("inconsistent response from ghost: {0}")]
     Inconsistent(String),
 
@@ -165,8 +159,7 @@ pub enum CoreError {
     #[error("frontmatter error: {0}")]
     FrontMatter(String),
 
-    /// A post's front matter contained a YAML syntax error. Carries a byte
-    /// offset into the original file content so callers can render a span.
+    /// The byte offset locates a YAML syntax error in the front matter.
     #[error("frontmatter syntax error at line {line}, column {column}: {message}")]
     FrontMatterSyntax {
         /// The underlying parser message.
@@ -179,7 +172,7 @@ pub enum CoreError {
         column: usize,
     },
 
-    /// The payload exceeded the Starter-plan 5 MB limit.
+    /// The file or post exceeded its byte limit.
     #[error("payload too large: {size} bytes (limit {limit})")]
     TooLarge {
         /// Size of the offending payload in bytes.

@@ -1,5 +1,4 @@
-//! A unified frontend [`Error`] type and its [`diagnose`] mapping, shared so
-//! both frontends produce the same summary and remediation category.
+//! Shared error messages and recovery advice for the CLI and MCP.
 
 use ghost_cms_core::domain::{Post, Tag};
 use ghost_cms_core::error::ApiError;
@@ -104,9 +103,7 @@ impl Remediation {
             Self::None => None,
             Self::ConfigureSite => Some("Run `ghost-cms init` (or set GHOST_ADMIN_API_URL)."),
             Self::SetToken => Some("Run `ghost-cms login` (or set GHOST_STAFF_TOKEN)."),
-            Self::ReducePayload => {
-                Some("Ghost's Starter plan caps requests at 5 MB; split or shrink the content.")
-            },
+            Self::ReducePayload => Some("Reduce the file or post to the reported size limit."),
             Self::CheckNetwork => Some("Check the site URL and your network connection."),
             Self::FixFrontmatter => Some("Fix the YAML in the `---` block and try again."),
             Self::ListPosts => Some("Run `ghost-cms list` to see available slugs."),
@@ -123,8 +120,7 @@ pub struct Diagnosis {
     pub summary: String,
     /// The suggested next step.
     pub remediation: Remediation,
-    /// Caller's fault (bad input/config) vs internal; MCP picks
-    /// `invalid_params` vs `internal`.
+    /// MCP reports input errors as `invalid_params`.
     pub user_error: bool,
 }
 

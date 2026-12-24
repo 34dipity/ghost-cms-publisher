@@ -265,6 +265,27 @@ async fn batches_check_the_last_file_before_contacting_ghost()
 }
 
 #[tokio::test]
+async fn invalid_files_report_the_configured_limit_without_uploading()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir()?;
+    let file = temp.path().join("example.pdf");
+    let args = ["upload", file.to_str().unwrap(), "--max-upload-bytes", "4"];
+    std::fs::write(&file, b"%PDF!")?;
+    let large = run(&server, &args).await;
+    assert!(!large.status.success());
+    let message = String::from_utf8_lossy(&large.stderr);
+    assert!(message.contains("5 bytes (limit 4)"));
+    assert!(!message.contains("Starter"));
+    std::fs::write(&file, b"")?;
+    let empty = run(&server, &args).await;
+    assert!(!empty.status.success());
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("nonempty"));
+    assert!(server.received_requests().await.unwrap().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn upload_limits_are_explicit_and_inclusive() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     let temp = tempfile::tempdir()?;
