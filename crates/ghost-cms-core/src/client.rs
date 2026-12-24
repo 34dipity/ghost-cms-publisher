@@ -1,8 +1,4 @@
 //! Async client for the Ghost Admin API.
-//!
-//! [`Ghost`] is a thin handle over an [`HttpTransport`]. Operations are grouped
-//! into resource views — [`Ghost::posts`], [`Ghost::tags`], [`Ghost::site`] and
-//! [`Ghost::media`] — each of which lives in its own module.
 
 mod media;
 mod posts;
@@ -21,7 +17,7 @@ use crate::domain::{FilesResponse, ImagesResponse, MediaResponse, PostsResponse,
 use crate::error::{CoreError, Operation, Resource, Result};
 use crate::transport::{Body, HttpRequest, HttpResponse, HttpTransport, Method, ReqwestTransport};
 
-pub use media::Media;
+pub use media::{Media, UploadLimit};
 pub use posts::Posts;
 pub use site::Site;
 pub use tags::Tags;
@@ -49,6 +45,7 @@ impl RequestSigner {
 /// Shared request machinery for every resource view.
 struct ClientCtx<T: HttpTransport> {
     transport: T,
+    upload_limit: UploadLimit,
     signer: RequestSigner,
     base: Url,
 }
@@ -107,8 +104,6 @@ impl<T: HttpTransport> ClientCtx<T> {
         }
     }
 
-    /// Fetch a single-item resource from a one-key envelope, mapping an empty
-    /// envelope to [`CoreError::empty`].
     async fn fetch_one<E>(
         &self,
         req: HttpRequest,
@@ -186,14 +181,20 @@ impl Ghost<ReqwestTransport> {
     /// Build a client from [`Config`], using the default `reqwest` transport.
     ///
     /// # Errors
-    /// Returns an error if the token is malformed, the URL is invalid, or the
-    /// HTTP client cannot be constructed.
+    /// Rejects invalid credentials, invalid URLs, and HTTP client setup errors.
     pub fn new(cfg: &Config) -> Result<Self> {
         Self::with_transport(ReqwestTransport::new()?, cfg)
     }
 }
 
 impl<T: HttpTransport> Ghost<T> {
+    /// Choose a per-file limit independently of the post request size.
+    #[must_use]
+    pub const fn with_upload_limit(mut self, limit: UploadLimit) -> Self {
+        self.ctx.upload_limit = limit;
+        self
+    }
+
     pub(crate) fn cache_namespace(&self) -> &str {
         self.ctx.base.as_str()
     }
@@ -234,6 +235,7 @@ impl<T: HttpTransport> Ghost<T> {
         Ok(Self {
             ctx: ClientCtx {
                 transport,
+                upload_limit: UploadLimit::default(),
                 signer: RequestSigner {
                     token,
                     accept_version: cfg.accept_version.clone(),

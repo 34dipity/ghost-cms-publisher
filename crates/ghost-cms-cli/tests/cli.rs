@@ -1,6 +1,4 @@
-//! End-to-end CLI tests: static help/error UX (no network) and rendered output
-//! against a mocked Ghost Admin API. We assert on `--color never` output so the
-//! snapshots and substring checks are free of ANSI escapes.
+//! End-to-end CLI tests with a local Ghost Admin API fixture.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -156,8 +154,6 @@ fn publish_help_lists_examples() {
 
 #[test]
 fn missing_token_is_a_friendly_error() {
-    // The token is never read from a config file, so removing it from the
-    // environment guarantees the "set a token" remediation regardless of host.
     cli()
         .args(["--api-url", "https://example.ghost.io", "get", "hello"])
         .assert()
@@ -197,6 +193,33 @@ fn check_and_preview_work_without_a_site_or_token() -> Result<(), Box<dyn std::e
 }
 
 // --- rendered output (mocked API) --------------------------------------------
+
+#[tokio::test]
+async fn upload_limits_are_explicit_and_inclusive() -> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir()?;
+    let path_pdf = temp.path().join("sheets.pdf");
+    std::fs::File::create(&path_pdf)?.set_len(5_000_001)?;
+    let pdf = path_pdf.to_str().unwrap();
+    let url = "https://example.ghost.io/content/files/sheets.pdf";
+    Mock::given(method("POST"))
+        .and(path("/ghost/api/admin/files/upload/"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+            "files": [{"url": url}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert!(!run(&server, &["upload", pdf]).await.status.success());
+    for limit in ["0", "5000000", "not-a-number", "1000000001"] {
+        let result = run(&server, &["upload", pdf, "--max-upload-bytes", limit]).await;
+        assert!(!result.status.success());
+    }
+    let result = run(&server, &["upload", pdf, "--max-upload-bytes", "5000001"]).await;
+    assert!(result.status.success());
+    assert_eq!(stdout(&result).trim(), url);
+    Ok(())
+}
 
 #[tokio::test]
 async fn get_renders_a_detail_block() {
