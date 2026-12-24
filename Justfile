@@ -64,9 +64,9 @@ whoami:
 doctor:
     {{ op }} cargo run -q -p ghost-cms-cli -- doctor
 
-# Check a collection without credentials or network access.
+# Check a collection offline or run the project checks without arguments.
 check *FILES:
-    cargo run -q --locked -p ghost-cms-cli -- check "$@"
+    if [ "$#" -eq 0 ]; then just lint test; else cargo run -q --locked -p ghost-cms-cli -- check "$@"; fi
 
 # Render a collection to a fresh local preview directory.
 preview FILE OUTPUT:
