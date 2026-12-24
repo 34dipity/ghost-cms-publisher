@@ -202,6 +202,7 @@ pub async fn publish_prepared<T: HttpTransport>(
     post: &PreparedPost,
     opts: &PublishOptions,
 ) -> Result<PublishOutcome> {
+    post.check_upload_limit(client.upload_limit())?;
     let _lease = if opts.dry_run {
         None
     } else {

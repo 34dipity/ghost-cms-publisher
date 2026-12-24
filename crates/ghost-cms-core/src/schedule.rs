@@ -194,9 +194,7 @@ fn validate_drafts(
     limit: UploadLimit,
 ) -> Result<()> {
     for post in collection.posts() {
-        for asset in post.assets.values() {
-            limit.check(asset.size)?;
-        }
+        post.check_upload_limit(limit)?;
         if post.front.status != PostStatus::Draft || post.front.email_only == Some(true) {
             return Err(invalid("draft preparation requires web drafts"));
         }

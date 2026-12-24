@@ -172,6 +172,12 @@ pub struct PreparedPost {
 }
 
 impl PreparedPost {
+    pub(crate) fn check_upload_limit(&self, limit: UploadLimit) -> Result<()> {
+        self.assets
+            .values()
+            .try_for_each(|asset| limit.check(asset.size))
+    }
+
     /// Prepared HTML with content identities in place of uploaded media URLs.
     #[must_use]
     pub fn rendered_html(&self) -> &str {
