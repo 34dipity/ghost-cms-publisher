@@ -24,7 +24,7 @@ use scraper::{Html, Selector};
 use serde::Deserialize;
 
 const IMAGE: &str =
-    "ghost:6.78.0-alpine@sha256:baa6dbff91a28ba36c526d1f6e761deb2efe3c238c630c3f318b62f258c2d76e";
+    "ghost:6.85.0-alpine@sha256:da2b390ea846189117828a85531ce9720ae25823e179815c1e2dbe6241945ceb";
 const READY_ATTEMPTS: u16 = 120;
 const READY_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(5);

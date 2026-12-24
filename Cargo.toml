@@ -62,7 +62,7 @@ comfy-table = "8"
 directories = "6"
 indicatif = "0.18"
 inquire = { version = "0.9", features = ["fuzzy"] }
-notify-debouncer-mini = "0.7"
+notify-debouncer-mini = "0.8"
 open = "5"
 owo-colors = { version = "4", features = ["supports-colors"] }
 toml = "1"
