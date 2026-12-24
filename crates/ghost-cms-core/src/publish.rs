@@ -144,7 +144,9 @@ pub async fn publish_file<T: HttpTransport>(
     opts: &PublishOptions,
     files: Files,
 ) -> Result<PublishOutcome> {
-    let collection = PreparedCollection::load(&[path.to_owned()], prepare_options(opts), files)?;
+    let mut options = prepare_options(opts);
+    options.upload_limit = client.upload_limit();
+    let collection = PreparedCollection::load(&[path.to_owned()], options, files)?;
     let post = collection
         .posts()
         .first()
@@ -164,7 +166,8 @@ pub async fn publish_post<T: HttpTransport>(
     opts: &PublishOptions,
     files: Files,
 ) -> Result<PublishOutcome> {
-    let options = prepare_options(opts);
+    let mut options = prepare_options(opts);
+    options.upload_limit = client.upload_limit();
     let mut post = PreparedPost::from_parts(
         base_dir.join("inline.md"),
         front,

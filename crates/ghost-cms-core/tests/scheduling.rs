@@ -33,11 +33,16 @@ impl Respond for Server {
             return ResponseTemplate::new(500);
         };
         let path = request.url.path();
-        if path.ends_with("/site/") {
+        if path == "/ghost/api/admin/files/upload/" && request.method == "POST" {
+            return ResponseTemplate::new(201).set_body_json(json!({
+                "files": [{"url": format!("{}/files/pages.pdf", self.origin)}]
+            }));
+        }
+        if path == "/ghost/api/admin/site/" {
             return ResponseTemplate::new(200)
                 .set_body_json(json!({"site":{"title":"Test", "url":self.origin}}));
         }
-        if path.ends_with("/pages/") {
+        if path == "/ghost/api/admin/pages/" {
             let slug = request
                 .url
                 .query_pairs()
@@ -147,6 +152,53 @@ fn collection(
         paths.push(path);
     }
     Ok(prepare_collection(&paths, PrepareOptions::default())?)
+}
+
+#[tokio::test]
+async fn scheduled_pdf_uses_the_selected_limit_until_readback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mock, server, client) = fixture().await?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let post = root.join("pages.md");
+    let pdf = root.join("pages.pdf");
+    let receipt = root.join("drafts.json");
+    let plan = root.join("plan.json");
+    std::fs::write(
+        &post,
+        "---\ntitle: Pages\nslug: pages\n---\n[One](pages.pdf#page=1) [Two](pages.pdf#page=2)\n",
+    )?;
+    std::fs::File::create(&pdf)?.set_len(5_000_001)?;
+    let limit = "5000001".parse()?;
+    let options = PrepareOptions {
+        upload_limit: limit,
+        ..PrepareOptions::default()
+    };
+    let collection = prepare_collection(&[post], options)?;
+    let client = client.with_upload_limit(limit);
+    stage_drafts(&client, &collection, &receipt, &server.origin, false).await?;
+    let now = 2_000_000_000;
+    let groups = [vec!["pages".to_owned()]];
+    let result = create_release_plan(&client, &receipt, &groups, &plan, now, local_files()).await;
+    assert!(result.is_ok());
+    apply_release_plan(&client, &plan, now, local_files()).await?;
+    verify_release_plan(&client, &plan, local_files()).await?;
+    let uploads = mock.received_requests().await.ok_or("missing requests")?;
+    assert_eq!(
+        uploads
+            .iter()
+            .filter(|r| r.url.path().ends_with("/files/upload/"))
+            .count(),
+        1
+    );
+    let html = server.store.lock().map_err(|_| "store poisoned")?.writes[0]["html"]
+        .as_str()
+        .ok_or("missing HTML")?
+        .to_owned();
+    for page in [1, 2] {
+        assert!(html.contains(&format!("{}/files/pages.pdf#page={page}", server.origin)));
+    }
+    Ok(())
 }
 
 #[tokio::test]

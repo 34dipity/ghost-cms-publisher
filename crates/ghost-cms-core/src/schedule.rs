@@ -8,6 +8,7 @@ use ghost_cms_policy::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::client::UploadLimit;
 use crate::domain::{Post, PostStatus};
 use crate::filesystem::Files;
 use crate::hash::{StateCache, bytes_hash, lock};
@@ -168,8 +169,13 @@ fn validate_sources(
     files: &Files,
     paths: &[PathBuf],
     sources: &BTreeMap<String, String>,
+    upload_limit: UploadLimit,
 ) -> Result<()> {
-    let collection = PreparedCollection::load(paths, PrepareOptions::default(), files.clone())?;
+    let options = PrepareOptions {
+        upload_limit,
+        ..PrepareOptions::default()
+    };
+    let collection = PreparedCollection::load(paths, options, files.clone())?;
     if source_hashes(&collection) != *sources {
         return Err(invalid(
             "release source or media changed; prepare a new collection",
@@ -182,8 +188,15 @@ fn same_content(post: &Post, draft: &Draft) -> Result<bool> {
     Ok(post.id == draft.id && fingerprint(post)? == draft.remote_hash)
 }
 
-fn validate_drafts(collection: &PreparedCollection, require_feature_images: bool) -> Result<()> {
+fn validate_drafts(
+    collection: &PreparedCollection,
+    require_feature_images: bool,
+    limit: UploadLimit,
+) -> Result<()> {
     for post in collection.posts() {
+        for asset in post.assets.values() {
+            limit.check(asset.size)?;
+        }
         if post.front.status != PostStatus::Draft || post.front.email_only == Some(true) {
             return Err(invalid("draft preparation requires web drafts"));
         }
@@ -258,7 +271,7 @@ pub async fn stage_drafts<T: HttpTransport>(
     let files = collection.files.clone();
     let _lease = lock(state, files.as_ref())?;
     let sources = source_hashes(collection);
-    validate_drafts(collection, require_feature_images)?;
+    validate_drafts(collection, require_feature_images, client.upload_limit())?;
     let mut batch: DraftBatch = match files.read(state) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => DraftBatch {
@@ -396,7 +409,7 @@ pub async fn create_release_plan<T: HttpTransport>(
             "draft collection is incomplete or belongs to another destination",
         ));
     }
-    validate_sources(&files, &batch.files, &batch.sources)?;
+    validate_sources(&files, &batch.files, &batch.sources, client.upload_limit())?;
     let order: BTreeSet<_> = groups.iter().flatten().cloned().collect();
     if groups.iter().any(Vec::is_empty)
         || order.len() != groups.iter().map(Vec::len).sum::<usize>()
@@ -468,7 +481,7 @@ fn load_plan(
     for entry in &plan.entries {
         seconds(&entry.published_at)?;
     }
-    validate_sources(files, &plan.files, &plan.sources)?;
+    validate_sources(files, &plan.files, &plan.sources, client.upload_limit())?;
     Ok(plan)
 }
 

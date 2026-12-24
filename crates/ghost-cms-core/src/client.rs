@@ -195,6 +195,12 @@ impl<T: HttpTransport> Ghost<T> {
         self
     }
 
+    /// Per-file limit for preparing and rechecking local media.
+    #[must_use]
+    pub const fn upload_limit(&self) -> UploadLimit {
+        self.ctx.upload_limit
+    }
+
     pub(crate) fn cache_namespace(&self) -> &str {
         self.ctx.base.as_str()
     }
