@@ -63,7 +63,7 @@ Keep detailed documentation in `docs/`.
 
 ## Dependency updates
 
-`renovate.json` extends the shared [Renovate policy](https://github.com/P4suta/renovate-config).
+`renovate.json` extends the shared [Renovate policy](https://github.com/34dipity/renovate-config).
 Built-in managers cover Cargo, GitHub Actions, mise tools, and the Rust toolchain.
 Two custom managers cover the CI manifest sorter and the Ghost image used by the rehearsal.
 Keep the image's version tag and digest together so updates retain the Alpine variant and expose major version changes.

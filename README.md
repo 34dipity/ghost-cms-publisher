@@ -5,7 +5,7 @@ Validate and preview Markdown collections offline, then publish them to Ghost.
 ## Installation
 
 ```sh
-git clone https://github.com/P4suta/ghost-cms-publisher.git
+git clone https://github.com/34dipity/ghost-cms-publisher.git
 cd ghost-cms-publisher
 mise install
 mise x -- cargo install --locked --path crates/ghost-cms-cli
