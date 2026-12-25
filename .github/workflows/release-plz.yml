@@ -18,7 +18,7 @@ jobs:
   release-plz-pr:
     name: release-plz PR
     runs-on: ubuntu-latest
-    if: github.repository_owner == 'P4suta'
+    if: github.repository_id == '1286580610'
     permissions:
       contents: write # Commit version and changelog changes.
       pull-requests: write # Open and update release pull requests.
@@ -66,7 +66,7 @@ jobs:
   release-plz-release:
     name: release-plz release
     runs-on: ubuntu-latest
-    if: github.repository_owner == 'P4suta'
+    if: github.repository_id == '1286580610'
     permissions:
       contents: write # Create approved version tags.
     environment: release-plz
