@@ -1,7 +1,7 @@
 # Local verification
 
 Checked on 2026-10-24 with Rust 1.99.1 and the tools in `mise.toml`.
-These results cover scheduling in [issue 27](https://github.com/P4suta/ghost-cms-publisher/issues/27), video card correction in [issue 29](https://github.com/P4suta/ghost-cms-publisher/issues/29), and dependency updates in [issue 33](https://github.com/P4suta/ghost-cms-publisher/issues/33).
+These results cover scheduling in [issue 27](https://github.com/34dipity/ghost-cms-publisher/issues/27), video card correction in [issue 29](https://github.com/34dipity/ghost-cms-publisher/issues/29), and dependency updates in [issue 33](https://github.com/34dipity/ghost-cms-publisher/issues/33).
 
 ## Executable contracts
 
