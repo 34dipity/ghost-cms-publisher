@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/P4suta/ghost-cms-publisher/security/advisories/new
+    url: https://github.com/34dipity/ghost-cms-publisher/security/advisories/new
     about: Please report security issues privately via GitHub Security Advisories, not as a public issue.
